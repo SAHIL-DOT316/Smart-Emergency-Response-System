@@ -19,8 +19,11 @@ import{
    updateAdminProfile,
   changeAdminPassword,
   getDashboardStats,
+  getAnalyticsReports
 } from "../controllers/adminController.js";
-
+import {
+  getLiveEmergencyRequests,
+} from "../controllers/emergencyController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 
 const router = express.Router();
@@ -38,7 +41,20 @@ router.get("/hospitals", getAllHospitals);
 router.get("/hospitals/:id", getHospitalById);
 router.put("/hospitals/:id", updateHospital);
 router.delete("/hospitals/:id", deleteHospital);
-
+ router.get(
+  "/reports/analytics",
+  authMiddleware,
+  (req, res, next) => {
+    if (req.user.role !== "admin") {
+      return res.status(403).json({
+        success: false,
+        message: "Admin access required"
+      });
+    }
+    next();
+  },
+  getAnalyticsReports
+);
 
 // Admin Profile
 router.put("/profile", authMiddleware, updateAdminProfile);
@@ -46,4 +62,10 @@ router.put("/profile", authMiddleware, updateAdminProfile);
 router.put("/change-password", authMiddleware, changeAdminPassword);
 
 router.get("/dashboard", authMiddleware, getDashboardStats);
+// Admin Live Emergency Monitoring
+router.get(
+  "/live-emergencies",
+  authMiddleware,
+  getLiveEmergencyRequests
+);
 export default router;

@@ -71,6 +71,12 @@ const emergencyRequestSchema = new mongoose.Schema(
   }
 );
 
+// Indexes for the most common queries (patient/driver/hospital lists)
+emergencyRequestSchema.index({ patient: 1, createdAt: -1 });
+emergencyRequestSchema.index({ driver: 1, createdAt: -1 });
+emergencyRequestSchema.index({ hospital: 1, status: 1 });
+emergencyRequestSchema.index({ status: 1 });
+
 export default mongoose.model(
   "EmergencyRequest",
   emergencyRequestSchema

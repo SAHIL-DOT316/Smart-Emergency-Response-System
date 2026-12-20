@@ -20,6 +20,8 @@ import EmergencyRequests from "../pages/admin/EmergencyRequests";
 import Profile from "../pages/admin/Profile";
 import MyRequests from "../pages/patient/MyRequests";
 import PatientProfile from "../pages/patient/PatientProfile";
+import Analytics from "../pages/admin/Analytics";
+import LiveMonitoring from "../pages/admin/LiveMonitoring";
 function AppRoutes() {
   return (
     <Routes>
@@ -135,11 +137,19 @@ function AppRoutes() {
           path="profile"
           element={<Profile />}
         />
-
+        <Route
+         path="live-monitoring"
+         element={<LiveMonitoring />}
+       />
+      <Route
+       path="analytics"
+       element={<Analytics />}
+     />
       </Route>
 
     </Routes>
   );
 }
+
 
 export default AppRoutes;

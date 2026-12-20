@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
-
+import { io } from "socket.io-client";
+import { useAuth } from "../../context/AuthContext";
 import {
   getAllEmergencyRequests,
   getNearestDrivers,
@@ -8,6 +9,7 @@ import {
 } from "../../services/emergencyService";
 
 function EmergencyRequests() {
+  const { token } = useAuth();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -33,7 +35,52 @@ function EmergencyRequests() {
   useEffect(() => {
     fetchRequests();
   }, []);
+useEffect(() => {
+  if (!token) return;
 
+  const socket = io("http://localhost:5000", {
+    withCredentials: true,
+    transports: ["websocket", "polling"],
+  });
+
+  socket.on("connect", () => {
+    socket.emit("admin-online", token);
+    console.log("Emergency Requests Admin Socket Connected");
+  });
+
+  socket.on("admin-emergency-updated", (data) => {
+    const updatedEmergency = data.emergency;
+
+    if (!updatedEmergency) return;
+
+    setRequests((prev) => {
+      const exists = prev.some(
+        (request) => request._id === updatedEmergency._id
+      );
+
+      if (exists) {
+        return prev.map((request) =>
+          request._id === updatedEmergency._id
+            ? updatedEmergency
+            : request
+        );
+      }
+
+      return [updatedEmergency, ...prev];
+    });
+  });
+
+  socket.on("connect_error", (error) => {
+    console.error("Emergency Requests Socket Error:", error.message);
+  });
+
+  return () => {
+    socket.off("connect");
+    socket.off("admin-emergency-updated");
+    socket.off("connect_error");
+    socket.disconnect();
+  };
+}, [token]);
   // --------------------------------
   // Priority
   // --------------------------------

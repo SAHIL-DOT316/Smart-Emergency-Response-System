@@ -20,3 +20,20 @@ export const getDashboardStats = async () => {
   const response = await api.get("/admin/dashboard");
   return response.data;
 };
+
+export const getAnalyticsReports = async (startDate, endDate) => {
+  const response = await api.get("/admin/reports/analytics", {
+    params: {
+      startDate,
+      endDate,
+    },
+  });
+
+  return response.data;
+};
+
+// Get active emergencies for live monitoring
+export const getLiveEmergencyRequests = async () => {
+  const response = await api.get("/admin/live-emergencies");
+  return response.data;
+};

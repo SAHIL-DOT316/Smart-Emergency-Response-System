@@ -46,6 +46,15 @@ function AdminLayout() {
            Emergency Requests
           </NavLink>
           <NavLink
+  to="/admin/live-monitoring"
+  className={({ isActive }) =>
+    isActive ? "menu active" : "menu"
+  }
+>
+  <i className="bi bi-geo-alt-fill"></i>
+  Live Monitoring
+</NavLink>
+          <NavLink
             to="/admin/drivers"
             className={({ isActive }) =>
               isActive ? "menu active" : "menu"
@@ -64,6 +73,15 @@ function AdminLayout() {
             <i className="bi bi-hospital"></i>
             Hospitals
           </NavLink>
+          <NavLink
+            to="/admin/analytics"
+           className={({ isActive }) =>
+            isActive ? "menu active" : "menu"
+           }
+           >
+           <i className="bi bi-bar-chart-line"></i>
+          Reports & Analytics
+        </NavLink>
 
           <NavLink
             to="/admin/profile"

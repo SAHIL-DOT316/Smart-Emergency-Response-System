@@ -699,10 +699,13 @@ function PatientDashboard() {
       "connect",
       () => {
 
-        console.log(
-          "✅ PATIENT SOCKET CONNECTED:",
-          newSocket.id
-        );
+        // Join only the room of the driver assigned to this request
+        if (selectedRequest?.driver?._id) {
+          newSocket.emit(
+            "track-driver",
+            selectedRequest.driver._id
+          );
+        }
 
       }
     );

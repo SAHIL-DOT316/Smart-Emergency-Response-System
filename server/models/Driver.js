@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 const driverSchema = new mongoose.Schema(
@@ -61,5 +62,8 @@ const driverSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Used when searching for available / nearest drivers
+driverSchema.index({ status: 1 });
 
 export default mongoose.model("Driver", driverSchema);

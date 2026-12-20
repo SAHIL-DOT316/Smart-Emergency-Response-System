@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import EmergencyRequest from "../models/EmergencyRequest.js";
 import Hospital from "../models/Hospital.js";
 import Driver from "../models/Driver.js";
@@ -36,6 +37,29 @@ export const createEmergencyRequest = async (req, res) => {
       status: "Pending",
     });
 
+
+    const emitAdminEmergency = async () => {
+  const io = req.app.get("io");
+
+  if (!io) return;
+
+  const updatedEmergency = await EmergencyRequest.findById(
+    emergency._id
+  )
+    .populate("patient", "fullName phone email")
+    .populate(
+      "driver",
+      "fullName phone ambulanceNumber latitude longitude status"
+    )
+    .populate(
+      "hospital",
+      "hospitalName phone address city latitude longitude"
+    );
+
+  io.to("admins").emit("admin-emergency-updated", {
+    emergency: updatedEmergency,
+  });
+};
     
     const drivers = await Driver.find({
       status: "available",
@@ -48,7 +72,9 @@ export const createEmergencyRequest = async (req, res) => {
     
 
     if (drivers.length === 0) {
-      return res.status(201).json({
+  await emitAdminEmergency();
+
+  return res.status(201).json({
         success: true,
         message:
           "Emergency request created. No ambulance is currently available.",
@@ -109,7 +135,7 @@ export const createEmergencyRequest = async (req, res) => {
         status: "busy",
       }
     );
-
+     await emitAdminEmergency();
     // ==========================================
     // SEND SOCKET NOTIFICATION
     // ==========================================
@@ -183,14 +209,25 @@ export const createEmergencyRequest = async (req, res) => {
 
 export const getMyEmergencyRequests = async (req, res) => {
   try {
-    const requests = await EmergencyRequest.find({
-      patient: req.user.id
-    })
-      .populate(
-        "driver",
-        "fullName phone ambulanceNumber"
-      )
-      .sort({ createdAt: -1 });
+    // One database call (aggregate + $lookup) instead of find + populate (two calls).
+    // aggregate() does not cast ids, so the patient id is converted by hand.
+    const requests = await EmergencyRequest.aggregate([
+      { $match: { patient: new mongoose.Types.ObjectId(req.user.id) } },
+      { $sort: { createdAt: -1 } },
+      { $limit: 50 },
+      {
+        $lookup: {
+          from: Driver.collection.name,
+          localField: "driver",
+          foreignField: "_id",
+          pipeline: [
+            { $project: { fullName: 1, phone: 1, ambulanceNumber: 1 } },
+          ],
+          as: "driver",
+        },
+      },
+      { $unwind: { path: "$driver", preserveNullAndEmptyArrays: true } },
+    ]);
 
     res.status(200).json({
       success: true,
@@ -207,15 +244,27 @@ export const getMyEmergencyRequests = async (req, res) => {
 
 
 // Get Available Ambulances
+// Cached for a few seconds: every patient asks for the same list, so many
+// users share one database call instead of one each.
+const AVAILABLE_DRIVERS_TTL_MS = 3000;
+let availableDriversCache = { drivers: null, time: 0 };
+
 export const getAvailableDrivers = async (req, res) => {
   try {
-   const drivers = await Driver.find({
-  status: "available",
-  latitude: { $ne: null },
-  longitude: { $ne: null },
-}).select(
-  "fullName phone ambulanceNumber latitude longitude status"
-);
+    const now = Date.now();
+    let drivers = availableDriversCache.drivers;
+
+    if (!drivers || now - availableDriversCache.time > AVAILABLE_DRIVERS_TTL_MS) {
+      drivers = await Driver.find({
+        status: "available",
+        latitude: { $ne: null },
+        longitude: { $ne: null },
+      })
+        .select("fullName phone ambulanceNumber latitude longitude status")
+        .lean();
+
+      availableDriversCache = { drivers, time: now };
+    }
 
     res.status(200).json({
       success: true,
@@ -387,6 +436,24 @@ if (emergency.status !== "Pending") {
 
     await emergency.save();
     await driver.save();
+    const io = req.app.get("io");
+
+if (io) {
+  const updatedEmergency = await EmergencyRequest.findById(requestId)
+    .populate("patient", "fullName phone email")
+    .populate(
+      "driver",
+      "fullName phone ambulanceNumber latitude longitude status"
+    )
+    .populate(
+      "hospital",
+      "hospitalName phone address city latitude longitude"
+    );
+
+  io.to("admins").emit("admin-emergency-updated", {
+    emergency: updatedEmergency,
+  });
+}
 
     res.status(200).json({
       success: true,
@@ -434,6 +501,25 @@ export const updateEmergencyStatus = async (req, res) => {
   try {
     const { requestId, status } = req.body;
 
+    const allowedStatuses = [
+      "Pending",
+      "Accepted",
+      "Driver Arrived",
+      "Patient Picked",
+      "Hospital Assigned",
+      "Hospital Accepted",
+      "Patient Arrived",
+      "Completed",
+      "Cancelled",
+    ];
+
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid emergency status",
+      });
+    }
+
     const emergency = await EmergencyRequest.findById(requestId);
 
     if (!emergency) {
@@ -444,22 +530,44 @@ export const updateEmergencyStatus = async (req, res) => {
     }
 
     emergency.status = status;
-
     await emergency.save();
 
-    res.status(200).json({
+    // Send updated emergency to Admin dashboard
+    const io = req.app.get("io");
+
+    if (io) {
+      const updatedEmergency = await EmergencyRequest.findById(requestId)
+        .populate("patient", "fullName phone email")
+        .populate(
+          "driver",
+          "fullName phone ambulanceNumber latitude longitude status"
+        )
+        .populate(
+          "hospital",
+          "hospitalName phone address city latitude longitude"
+        );
+
+      io.to("admins").emit("admin-emergency-updated", {
+        emergency: updatedEmergency,
+      });
+    }
+
+    return res.status(200).json({
       success: true,
       message: "Status updated successfully",
       emergency,
     });
 
   } catch (error) {
-    res.status(500).json({
+    console.error("Update Emergency Status Error:", error);
+
+    return res.status(500).json({
       success: false,
       message: error.message,
     });
   }
 };
+
 
 // Hospital Emergency service
 
@@ -655,6 +763,24 @@ export const getHospitalRequests = async (req, res) => {
 
     await hospital.save();
     await emergency.save();
+    const io = req.app.get("io");
+
+if (io) {
+  const updatedEmergency = await EmergencyRequest.findById(requestId)
+    .populate("patient", "fullName phone email")
+    .populate(
+      "driver",
+      "fullName phone ambulanceNumber latitude longitude status"
+    )
+    .populate(
+      "hospital",
+      "hospitalName phone address city latitude longitude"
+    );
+
+  io.to("admins").emit("admin-emergency-updated", {
+    emergency: updatedEmergency,
+  });
+}
 
     return res.status(200).json({
       success: true,
@@ -713,6 +839,24 @@ export const rejectHospitalEmergency = async (req, res) => {
     emergency.status = "Accepted";
 
     await emergency.save();
+    const io = req.app.get("io");
+
+if (io) {
+  const updatedEmergency = await EmergencyRequest.findById(requestId)
+    .populate("patient", "fullName phone email")
+    .populate(
+      "driver",
+      "fullName phone ambulanceNumber latitude longitude status"
+    )
+    .populate(
+      "hospital",
+      "hospitalName phone address city latitude longitude"
+    );
+
+  io.to("admins").emit("admin-emergency-updated", {
+    emergency: updatedEmergency,
+  });
+}
 
     return res.status(200).json({
       success: true,
@@ -820,7 +964,24 @@ export const assignHospital = async (req, res) => {
 
     await emergency.save();
 
-  
+  const io = req.app.get("io");
+
+if (io) {
+  const updatedEmergency = await EmergencyRequest.findById(requestId)
+    .populate("patient", "fullName phone email")
+    .populate(
+      "driver",
+      "fullName phone ambulanceNumber latitude longitude status"
+    )
+    .populate(
+      "hospital",
+      "hospitalName phone address city latitude longitude"
+    );
+
+  io.to("admins").emit("admin-emergency-updated", {
+    emergency: updatedEmergency,
+  });
+}
 
     return res.status(200).json({
       success: true,
@@ -834,6 +995,57 @@ export const assignHospital = async (req, res) => {
       "Assign Hospital Error:",
       error
     );
+
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// ==========================================
+// ADMIN LIVE EMERGENCY REQUESTS
+// ==========================================
+
+export const getLiveEmergencyRequests = async (req, res) => {
+  try {
+
+    // Only admin can access this API
+    if (req.user.role !== "admin") {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. Admin only.",
+      });
+    }
+
+    const requests = await EmergencyRequest.find({
+      status: {
+        $nin: ["Completed", "Cancelled"],
+      },
+    })
+      .populate(
+        "patient",
+        "fullName phone email"
+      )
+      .populate(
+        "driver",
+        "fullName phone ambulanceNumber latitude longitude status"
+      )
+      .populate(
+        "hospital",
+        "hospitalName phone address city latitude longitude"
+      )
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: requests.length,
+      requests,
+    });
+
+  } catch (error) {
+
+    console.error("Live Emergency Error:", error);
 
     return res.status(500).json({
       success: false,

@@ -575,3 +575,108 @@ export const getDashboardStats = async (req, res) => {
     });
   }
 };
+
+export const getAnalyticsReports = async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    // Default: Last 7 days
+    const end = endDate ? new Date(endDate) : new Date();
+    const start = startDate
+      ? new Date(startDate)
+      : new Date(end.getTime() - 6 * 24 * 60 * 60 * 1000);
+
+    if (
+      Number.isNaN(start.getTime()) ||
+      Number.isNaN(end.getTime()) ||
+      start > end
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid date range",
+      });
+    }
+
+    start.setHours(0, 0, 0, 0);
+    end.setHours(0, 0, 0, 0);
+    end.setDate(end.getDate() + 1);
+
+    const dateFilter = {
+      createdAt: {
+        $gte: start,
+        $lt: end,
+      },
+    };
+
+    // 1. Emergency Status Distribution
+    const statusReport = await EmergencyRequest.aggregate([
+      { $match: dateFilter },
+      {
+        $group: {
+          _id: "$status",
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { count: -1 } },
+    ]);
+
+    // 2. Daily Emergency Trends
+    const dailyTrends = await EmergencyRequest.aggregate([
+      { $match: dateFilter },
+      {
+        $group: {
+          _id: {
+            $dateToString: {
+              format: "%Y-%m-%d",
+              date: "$createdAt",
+            },
+          },
+          total: { $sum: 1 },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ]);
+
+    // 3. Emergency Type Distribution
+    const typeReport = await EmergencyRequest.aggregate([
+      { $match: dateFilter },
+      {
+        $group: {
+          _id: "$emergencyType",
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { count: -1 } },
+    ]);
+
+    // 4. Driver Availability
+    const driverReport = await Driver.aggregate([
+      {
+        $group: {
+          _id: "$status",
+          count: { $sum: 1 },
+        },
+      },
+    ]);
+
+    res.status(200).json({
+      success: true,
+      reports: {
+        statusReport,
+        dailyTrends,
+        typeReport,
+        driverReport,
+      },
+    });
+
+  } catch (error) {
+    console.error("Analytics Report Error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+

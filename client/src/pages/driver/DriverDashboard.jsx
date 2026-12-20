@@ -481,6 +481,8 @@ useEffect(() => {
     return;
   }
 
+  let lastSavedAt = 0;
+
   const updateLocation = () => {
 
     navigator.geolocation.getCurrentPosition(
@@ -508,10 +510,18 @@ useEffect(() => {
           // SAVE DRIVER LOCATION TO DATABASE
           // -----------------------------------------
 
-          await updateDriverLocation(
-            latitude,
-            longitude
-          );
+          // Throttled: dispatch only needs a recent position,
+          // while the live map uses the socket (every 5s).
+          const now = Date.now();
+
+          if (now - lastSavedAt >= 30000) {
+            lastSavedAt = now;
+
+            await updateDriverLocation(
+              latitude,
+              longitude
+            );
+          }
 
           // -----------------------------------------
           // SEND LIVE LOCATION TO SOCKET

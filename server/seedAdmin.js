@@ -12,7 +12,7 @@ const seedAdmin = async () => {
     await connectDB();
 
     const adminExists = await Admin.findOne({
-      email: "admin@gmail.com",
+      email: "sahil@gmail.com",
     });
 
     if (adminExists) {
@@ -20,11 +20,11 @@ const seedAdmin = async () => {
       process.exit();
     }
 
-    const hashedPassword = await bcrypt.hash("admin123", 10);
+    const hashedPassword = await bcrypt.hash("sahil123", 10);
 
     await Admin.create({
       fullName: "System Admin",
-      email: "admin@gmail.com",
+      email: "sahil@gmail.com",
       password: hashedPassword,
     });
 
