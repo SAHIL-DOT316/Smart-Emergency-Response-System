@@ -658,6 +658,17 @@ export const getAnalyticsReports = async (req, res) => {
         },
       },
     ]);
+    // 5. Hospital Availability
+const hospitalReport = await Hospital.aggregate([
+  {
+    $group: {
+      _id: null,
+      totalHospitals: { $sum: 1 },
+      totalBeds: { $sum: "$emergencyBeds" },
+      availableBeds: { $sum: "$availableBeds" },
+    },
+  },
+]);
 
     res.status(200).json({
       success: true,
@@ -666,6 +677,7 @@ export const getAnalyticsReports = async (req, res) => {
         dailyTrends,
         typeReport,
         driverReport,
+        hospitalReport,
       },
     });
 

@@ -1,3 +1,5 @@
+import { io } from "socket.io-client";
+import { useAuth } from "../../context/AuthContext";
 import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 
@@ -9,6 +11,7 @@ import "./Hospitals.css";
 import AddHospitalModal from "../../components/admin/AddHospitalModal";
 
 function Hospitals() {
+  const { token } = useAuth();
   const [hospitals, setHospitals] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -40,6 +43,36 @@ function Hospitals() {
     hospital.phone?.includes(search) ||
     hospital.city?.toLowerCase().includes(search.toLowerCase())
   );
+  // Real-time Hospital Bed Updates
+useEffect(() => {
+  if (!token) return;
+
+  const socket = io("http://localhost:5000", {
+    withCredentials: true,
+    transports: ["websocket", "polling"],
+  });
+
+  socket.on("connect", () => {
+    socket.emit("admin-online", token);
+    console.log("Hospitals Admin Socket Connected");
+  });
+
+  socket.on("admin-hospital-updated", () => {
+    console.log("Hospital Bed Availability Updated");
+    fetchHospitals();
+  });
+
+  socket.on("connect_error", (error) => {
+    console.error("Hospitals Socket Error:", error.message);
+  });
+
+  return () => {
+    socket.off("connect");
+    socket.off("admin-hospital-updated");
+    socket.off("connect_error");
+    socket.disconnect();
+  };
+}, [token]);
 
   const handleDelete = async (id) => {
     const confirmDelete = window.confirm(

@@ -670,13 +670,13 @@ export const getHospitalRequests = async (req, res) => {
         "fullName phone email"
       )
       .populate(
-        "driver",
-        "fullName phone ambulanceNumber"
-      )
+  "driver",
+  "fullName phone ambulanceNumber latitude longitude"
+)
       .populate(
-        "hospital",
-        "hospitalName phone city availableBeds"
-      )
+  "hospital",
+  "hospitalName phone city availableBeds latitude longitude"
+)
       .sort({ createdAt: -1 });
 
     return res.status(200).json({

@@ -1,3 +1,9 @@
+import HospitalAmbulanceMap from "../../components/hospital/HospitalAmbulanceMap";
+import {
+  connectSocket,
+  disconnectSocket,
+  waitForHospitalAuth,
+} from "../../services/socketService";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -36,7 +42,7 @@ import "./HospitalDashboard.css";
 
 function HospitalDashboard() {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, token, logout } = useAuth();
 
   // =====================================================
   // LOCATION
@@ -56,7 +62,7 @@ function HospitalDashboard() {
 
   const [locationUpdated, setLocationUpdated] =
     useState(false);
-
+  const [driverLocations, setDriverLocations] = useState({});
   // =====================================================
   // HOSPITAL STATUS
   // =====================================================
@@ -102,7 +108,7 @@ function HospitalDashboard() {
 
   const [loadingRequests, setLoadingRequests] =
     useState(false);
-
+const [selectedEmergencyId, setSelectedEmergencyId] = useState("");
   // =====================================================
   // LOGOUT
   // =====================================================
@@ -120,6 +126,31 @@ function HospitalDashboard() {
       toast.error("Logout failed");
     }
   };
+ useEffect(() => {
+  if (!token || user?.role !== "hospital") return;
+
+  const socket = connectSocket(token, "hospital");
+
+  const handleDriverLocation = (data) => {
+    const { driverId, latitude, longitude, updatedAt } = data;
+
+    setDriverLocations((prev) => ({
+      ...prev,
+      [driverId]: {
+        latitude,
+        longitude,
+        updatedAt,
+      },
+    }));
+  };
+
+  socket.on("driver-location-update", handleDriverLocation);
+
+  return () => {
+    socket.off("driver-location-update", handleDriverLocation);
+    disconnectSocket();
+  };
+}, [token, user?.role]);
 
   // =====================================================
   // UPDATE BEDS
@@ -253,60 +284,101 @@ function HospitalDashboard() {
   // =====================================================
 
   const loadHospitalRequests = async () => {
-    try {
-      setLoadingRequests(true);
+  try {
+    setLoadingRequests(true);
 
-      const response =
-        await getHospitalRequests();
+    const response = await getHospitalRequests();
 
-      setEmergencyRequests(
-        response.requests || []
+    const requests = response.requests || [];
+
+    setEmergencyRequests(requests);
+
+    // Select an active emergency that has an assigned driver
+    const trackableRequests = requests.filter(
+      (request) =>
+        request.driver &&
+        [
+          "Hospital Assigned",
+          "Hospital Accepted",
+          "Patient Arrived",
+        ].includes(request.status)
+    );
+
+    setSelectedEmergencyId((previousId) => {
+      const stillExists = trackableRequests.some(
+        (request) => request._id === previousId
       );
-    } catch (error) {
-      console.error(error);
 
-      toast.error(
-        error.response?.data?.message ||
-          "Failed to load emergency requests"
+      if (stillExists) return previousId;
+
+      return trackableRequests[0]?._id || "";
+    });
+
+    // Connect hospital socket
+    const socket = connectSocket(token, "hospital");
+
+    const authResult = await waitForHospitalAuth(socket);
+
+    if (!authResult?.success) {
+      console.error(
+        "Hospital socket authentication failed:",
+        authResult?.message
       );
-    } finally {
-      setLoadingRequests(false);
+      return;
     }
-  };
 
+    // Track all active emergencies
+    requests.forEach((request) => {
+      if (
+        request.driver &&
+        [
+          "Hospital Assigned",
+          "Hospital Accepted",
+          "Patient Arrived",
+        ].includes(request.status)
+      ) {
+        socket.emit(
+          "hospital-track-emergency",
+          request._id,
+          (result) => {
+            if (!result?.success) {
+              console.log("Tracking:", result?.message);
+            }
+          }
+        );
+      }
+    });
+
+  } catch (error) {
+    console.error(error);
+
+    toast.error(
+      error.response?.data?.message ||
+        "Failed to load emergency requests"
+    );
+  } finally {
+    setLoadingRequests(false);
+  }
+};
   // =====================================================
   // ACCEPT EMERGENCY
   // =====================================================
 
-  const handleAcceptEmergency = async (
-    requestId
-  ) => {
-    try {
-      await acceptHospitalEmergency(
-        requestId
-      );
+  const handleAcceptEmergency = async (requestId) => {
+  try {
+    await acceptHospitalEmergency(requestId);
 
-      toast.success(
-        "Emergency accepted successfully"
-      );
+    toast.success("Emergency accepted successfully");
 
-      await loadHospitalRequests();
+    await loadHospitalRequests();
 
-      setAvailableBeds((prev) =>
-        Math.max(0, prev - 1)
-      );
-
-      setBedInput((prev) =>
-        Math.max(0, Number(prev) - 1)
-      );
-    } catch (error) {
-      toast.error(
-        error.response?.data?.message ||
-          "Failed to accept emergency"
-      );
-    }
-  };
-
+  } catch (error) {
+    toast.error(
+      error.response?.data?.message ||
+        "Failed to accept emergency"
+    );
+  }
+};
   // =====================================================
   // REJECT EMERGENCY
   // =====================================================
@@ -337,10 +409,11 @@ function HospitalDashboard() {
   // =====================================================
 
   useEffect(() => {
-    getCurrentLocation();
-    loadHospitalRequests();
-  }, []);
+  if (!token || user?.role !== "hospital") return;
 
+  getCurrentLocation();
+  loadHospitalRequests();
+}, [token, user?.role]);
   // =====================================================
   // STATUS CLASS
   // =====================================================
@@ -1356,6 +1429,27 @@ function HospitalDashboard() {
                           ).toLocaleString()}
 
                         </div>
+                        {/* TRACK AMBULANCE */}
+
+                    {request.driver &&
+                 [
+                    "Hospital Assigned",
+                   "Hospital Accepted",
+    "Patient Arrived",
+  ].includes(request.status) && (
+
+  <button
+    className="btn btn-primary"
+    onClick={() => setSelectedEmergencyId(request._id)}
+  >
+    <FaMapMarkerAlt className="me-2" />
+
+    {selectedEmergencyId === request._id
+      ? "Currently Tracking"
+      : "Track Ambulance"}
+  </button>
+
+)}
 
                         {/* ACTIONS */}
 
@@ -1489,101 +1583,70 @@ function HospitalDashboard() {
 
     {/* AMBULANCE INFO */}
 
-    <div className="ambulance-info-section">
+<div className="ambulance-info-section">
 
-      <div className="ambulance-driver-info">
+  <div className="ambulance-driver-info">
 
-        <div className="ambulance-large-icon">
-
-          <FaAmbulance />
-
-        </div>
-
-        <div>
-
-          <h5 className="fw-bold mb-1">
-
-            Ambulance MH-12-AB-1234
-
-          </h5>
-
-          <p className="text-muted mb-1">
-
-            Driver: Rahul Sharma
-
-          </p>
-
-          <span className="small text-success">
-
-            <FaCheckCircle className="me-1" />
-
-            Patient Picked
-
-          </span>
-
-        </div>
-
-      </div>
-
-
-      <div className="driver-contact">
-
-        <div className="contact-item">
-
-          <FaPhone />
-
-          <div>
-
-            <small>Driver Phone</small>
-
-            <strong>9876543210</strong>
-
-          </div>
-
-        </div>
-
-      </div>
-
+    <div className="ambulance-large-icon">
+      <FaAmbulance />
     </div>
+
+    <div>
+      <h5 className="fw-bold mb-1">
+        Ambulance{" "}
+        {selectedEmergency?.driver?.ambulanceNumber ||
+          "Not Assigned"}
+      </h5>
+
+      <p className="text-muted mb-1">
+        Driver:{" "}
+        {selectedEmergency?.driver?.fullName ||
+          "Not Assigned"}
+      </p>
+
+      <span className="small text-success">
+        <FaCheckCircle className="me-1" />
+        {selectedEmergency?.status || "No Active Emergency"}
+      </span>
+    </div>
+
+  </div>
+
+  <div className="driver-contact">
+
+    <div className="contact-item">
+      <FaPhone />
+
+      <div>
+        <small>Driver Phone</small>
+
+        <strong>
+          {selectedEmergency?.driver?.phone ||
+            "Not Available"}
+        </strong>
+      </div>
+    </div>
+
+  </div>
+
+</div>
 
 
     {/* MAP PLACEHOLDER */}
 
     <div className="ambulance-map">
-
-      <div className="map-background">
-
-        <div className="map-route-line" />
-
-        <div className="map-location patient-location">
-
-          <FaUserInjured />
-
-          <span>Patient</span>
-
-        </div>
-
-        <div className="map-location ambulance-location">
-
-          <FaAmbulance />
-
-          <span>Ambulance</span>
-
-        </div>
-
-        <div className="map-location hospital-location">
-
-          <FaHospital />
-
-          <span>Hospital</span>
-
-        </div>
-
-      </div>
-
+  {selectedEmergency ? (
+    <HospitalAmbulanceMap
+      patientLocation={patientLocation}
+      driverLocation={driverLocation}
+      hospitalLocation={hospitalLocation}
+    />
+  ) : (
+    <div className="alert alert-info">
+      No active ambulance available for tracking.
     </div>
-
-
+  )}
+</div>
     {/* TRACKING DETAILS */}
 
     <div className="row g-3 mt-3">
@@ -1602,7 +1665,40 @@ function HospitalDashboard() {
 
             <small>Distance</small>
 
-            <strong>3.4 km</strong>
+           <strong>
+  {driverLocation && patientLocation
+    ? `${(
+        6371 *
+        2 *
+        Math.asin(
+          Math.sqrt(
+            Math.sin(
+              ((Number(driverLocation.latitude) -
+                Number(patientLocation.latitude)) *
+                Math.PI) /
+                360
+            ) ** 2 +
+              Math.cos(
+                (Number(patientLocation.latitude) *
+                  Math.PI) /
+                  180
+              ) *
+                Math.cos(
+                  (Number(driverLocation.latitude) *
+                    Math.PI) /
+                    180
+                ) *
+                Math.sin(
+                  ((Number(driverLocation.longitude) -
+                    Number(patientLocation.longitude)) *
+                    Math.PI) /
+                    360
+                ) ** 2
+          )
+        )
+      ).toFixed(2)} km`
+    : "Not Available"}
+</strong>
 
           </div>
 
@@ -1625,7 +1721,7 @@ function HospitalDashboard() {
 
             <small>Estimated Arrival</small>
 
-            <strong>8 min</strong>
+           <strong>Not Available</strong>
 
           </div>
 
@@ -1648,7 +1744,9 @@ function HospitalDashboard() {
 
             <small>Current Status</small>
 
-            <strong>Patient Picked</strong>
+            <strong>
+  {selectedEmergency?.status || "Not Available"}
+</strong>
 
           </div>
 
@@ -1663,21 +1761,32 @@ function HospitalDashboard() {
 
     <div className="tracking-actions mt-4">
 
-      <button className="btn btn-success">
+      <button
+  className="btn btn-success"
+  disabled={!selectedEmergency?.driver?.phone}
+  onClick={() =>
+    window.location.href = `tel:${selectedEmergency.driver.phone}`
+  }
+>
+  <FaPhone className="me-2" />
+  Call Driver
+</button>
 
-        <FaPhone className="me-2" />
-
-        Call Driver
-
-      </button>
-
-      <button className="btn btn-primary">
-
-        <FaMapMarkerAlt className="me-2" />
-
-        Track Ambulance
-
-      </button>
+      <button
+  className="btn btn-primary"
+  disabled={!selectedEmergency}
+  onClick={() => {
+    document
+      .querySelector(".ambulance-map")
+      ?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+  }}
+>
+  <FaMapMarkerAlt className="me-2" />
+  Track Ambulance
+</button>
 
     </div>
 

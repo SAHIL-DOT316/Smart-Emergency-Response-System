@@ -7,11 +7,13 @@ import "./Analytics.css";
 
 function Analytics() {
   const { token } = useAuth();
+
   const [reports, setReports] = useState({
     statusReport: [],
     dailyTrends: [],
     typeReport: [],
     driverReport: [],
+    hospitalReport: [],
   });
 
   const [loading, setLoading] = useState(true);
@@ -31,44 +33,47 @@ function Analytics() {
   const [startDate, setStartDate] = useState(() => getDate(6));
   const [endDate, setEndDate] = useState(() => getDate());
 
- const fetchReports = async (showLoading = true) => {
-  try {
-    if (showLoading) {
-      setLoading(true);
-    }
+  const fetchReports = async (showLoading = true) => {
+    try {
+      if (showLoading) {
+        setLoading(true);
+      }
 
-    setError("");
+      setError("");
 
-    const response = await getAnalyticsReports(
-      startDate,
-      endDate
-    );
+      const response = await getAnalyticsReports(
+        startDate,
+        endDate
+      );
 
-    if (response.success && response.reports) {
-      setReports({
-        statusReport: response.reports.statusReport || [],
-        dailyTrends: response.reports.dailyTrends || [],
-        typeReport: response.reports.typeReport || [],
-        driverReport: response.reports.driverReport || [],
-      });
-    } else {
-      setError(response.message || "Unable to load reports");
+      if (response.success && response.reports) {
+        setReports({
+          statusReport: response.reports.statusReport || [],
+          dailyTrends: response.reports.dailyTrends || [],
+          typeReport: response.reports.typeReport || [],
+          driverReport: response.reports.driverReport || [],
+          hospitalReport: response.reports.hospitalReport || [],
+        });
+      } else {
+        setError(response.message || "Unable to load reports");
+      }
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        "Failed to fetch analytics"
+      );
+    } finally {
+      if (showLoading) {
+        setLoading(false);
+      }
     }
-  } catch (err) {
-    setError(
-      err.response?.data?.message ||
-      "Failed to fetch analytics"
-    );
-  } finally {
-    if (showLoading) {
-      setLoading(false);
-    }
-  }
-};
+  };
 
   useEffect(() => {
     fetchReports();
   }, []);
+
+  // Real-time Analytics Updates
   useEffect(() => {
   if (!token) return;
 
@@ -82,9 +87,16 @@ function Analytics() {
     console.log("Analytics Admin Socket Connected");
   });
 
+  // Emergency updates
   socket.on("admin-emergency-updated", (data) => {
     if (!data.emergency) return;
 
+    fetchReports(false);
+  });
+
+  // Hospital bed availability updates
+  socket.on("admin-hospital-updated", () => {
+    console.log("Hospital Availability Updated");
     fetchReports(false);
   });
 
@@ -95,11 +107,11 @@ function Analytics() {
   return () => {
     socket.off("connect");
     socket.off("admin-emergency-updated");
+    socket.off("admin-hospital-updated");
     socket.off("connect_error");
     socket.disconnect();
   };
 }, [token]);
-
   const getTotal = (data) =>
     data.reduce((sum, item) => sum + Number(item.count || 0), 0);
 
@@ -118,6 +130,20 @@ function Analytics() {
 
   const getPercentage = (value, total) =>
     total ? Math.round((value / total) * 100) : 0;
+
+  // Hospital Availability
+  const hospitalStats = reports.hospitalReport[0] || {};
+
+  const totalHospitals = hospitalStats.totalHospitals || 0;
+  const totalBeds = hospitalStats.totalBeds || 0;
+  const availableBeds = hospitalStats.availableBeds || 0;
+
+  const occupiedBeds = Math.max(totalBeds - availableBeds, 0);
+
+  const bedAvailability = getPercentage(
+    availableBeds,
+    totalBeds
+  );
 
   const colors = [
     "#2563eb",
@@ -194,7 +220,7 @@ function Analytics() {
         <i className="bi bi-exclamation-circle"></i>
         <h5>Unable to load analytics</h5>
         <p>{error}</p>
-        <button className="btn btn-primary" onClick={fetchReports}>
+        <button className="btn btn-primary" onClick={() => fetchReports()}>
           Try Again
         </button>
       </div>
@@ -205,7 +231,6 @@ function Analytics() {
     <div className="analytics-page">
 
       {/* Header */}
-
       <div className="analytics-header">
         <div>
           <span className="analytics-subtitle">ADMINISTRATION</span>
@@ -217,7 +242,7 @@ function Analytics() {
 
         <button
           className="btn btn-outline-primary"
-          onClick={fetchReports}
+          onClick={() => fetchReports()}
         >
           <i className="bi bi-arrow-clockwise me-2"></i>
           Refresh
@@ -256,7 +281,7 @@ function Analytics() {
             startDate > endDate ||
             endDate > getDate()
           }
-          onClick={fetchReports}
+          onClick={() => fetchReports()}
         >
           <i className="bi bi-funnel me-2"></i>
           Apply Filter
@@ -379,6 +404,8 @@ function Analytics() {
 
       <div className="row g-4">
 
+        {/* Emergency Status */}
+
         <div className="col-lg-6">
           <div className="analytics-panel h-100">
             <div className="panel-heading">
@@ -393,6 +420,8 @@ function Analytics() {
           </div>
         </div>
 
+        {/* Emergency Type */}
+
         <div className="col-lg-6">
           <div className="analytics-panel h-100">
             <div className="panel-heading">
@@ -406,6 +435,8 @@ function Analytics() {
             {renderReport(reports.typeReport, totalEmergencies)}
           </div>
         </div>
+
+        {/* Driver Availability */}
 
         <div className="col-lg-6">
           <div className="analytics-panel h-100">
@@ -423,6 +454,72 @@ function Analytics() {
               driverLabels,
               statusColors
             )}
+          </div>
+        </div>
+
+        {/* Hospital Availability */}
+
+        <div className="col-lg-6">
+          <div className="analytics-panel h-100">
+            <div className="panel-heading">
+              <div>
+                <h5>Hospital Availability</h5>
+                <p>Current hospital bed availability</p>
+              </div>
+              <i className="bi bi-hospital panel-icon"></i>
+            </div>
+
+            <div className="report-item">
+              <div className="report-label">
+                <span>Total Hospitals</span>
+                <strong>{totalHospitals}</strong>
+              </div>
+            </div>
+
+            <div className="report-item">
+              <div className="report-label">
+                <span>Total Emergency Beds</span>
+                <strong>{totalBeds}</strong>
+              </div>
+            </div>
+
+            <div className="report-item">
+              <div className="report-label">
+                <span>Available Beds</span>
+                <strong>
+                  {availableBeds}
+                  <small> ({bedAvailability}%)</small>
+                </strong>
+              </div>
+
+              <div className="report-track">
+                <div
+                  className="report-progress"
+                  style={{
+                    width: `${bedAvailability}%`,
+                    background: "#16a34a",
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="report-item">
+              <div className="report-label">
+                <span>Occupied Beds</span>
+                <strong>{occupiedBeds}</strong>
+              </div>
+
+              <div className="report-track">
+                <div
+                  className="report-progress"
+                  style={{
+                    width: `${getPercentage(occupiedBeds, totalBeds)}%`,
+                    background: "#f59e0b",
+                  }}
+                />
+              </div>
+            </div>
+
           </div>
         </div>
 

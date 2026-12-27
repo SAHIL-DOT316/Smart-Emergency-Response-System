@@ -58,7 +58,16 @@ export const updateHospitalLocation = async (
 
     await hospital.save();
 
+    // Notify Admin Analytics about bed availability
+const io = req.app.get("io");
 
+if (io) {
+  io.to("admins").emit("admin-hospital-updated", {
+    hospitalId: hospital._id,
+    availableBeds: hospital.availableBeds,
+    emergencyBeds: hospital.emergencyBeds,
+  });
+}
     return res.status(200).json({
       success: true,
       message:
